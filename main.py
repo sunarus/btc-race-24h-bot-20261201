@@ -8,6 +8,7 @@ library only, fully deterministic.
 
 import os
 import sys
+from collections import deque
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor"))
 
@@ -27,8 +28,8 @@ class Bot:
     """Rolling state for the breakout strategy."""
 
     def __init__(self):
-        self.closes = []  # closes seen so far, at most 60
-        self.true_ranges = []  # true ranges seen so far, at most 14
+        self.closes = deque(maxlen=DONCHIAN_LOOKBACK)  # closes seen so far, at most 60
+        self.true_ranges = deque(maxlen=ATR_LOOKBACK)  # true ranges seen so far, at most 14
         self.prev_close = None  # close of the last bar actually processed
         self.last_t = None  # close time of the last bar actually processed
         self.entry_close = None  # close of the bar on which we entered
@@ -60,8 +61,6 @@ class Bot:
                 abs(low - self.prev_close),
             )
         self.true_ranges.append(true_range)
-        if len(self.true_ranges) > ATR_LOOKBACK:
-            self.true_ranges.pop(0)
 
         orders = []
         if not state.warming_up:
@@ -73,8 +72,8 @@ class Bot:
                     len(self.closes) >= DONCHIAN_LOOKBACK
                     and len(self.true_ranges) >= ATR_LOOKBACK
                 ):
-                    donchian_high = max(self.closes[-DONCHIAN_LOOKBACK:])
-                    atr = sum(self.true_ranges[-ATR_LOOKBACK:]) // ATR_LOOKBACK
+                    donchian_high = max(self.closes)
+                    atr = sum(self.true_ranges) // ATR_LOOKBACK
                     if close > donchian_high and atr * BPS > close * ENTRY_FILTER_BPS:
                         notional = min(state.cash, state.weight_room(SYMBOL))
                         if notional >= MIN_NOTIONAL:
@@ -108,8 +107,6 @@ class Bot:
         # Record this bar only after deciding, so the Donchian high above is
         # always the maximum of the closes BEFORE this bar.
         self.closes.append(close)
-        if len(self.closes) > DONCHIAN_LOOKBACK:
-            self.closes.pop(0)
         self.prev_close = close
         self.last_t = t
         return orders
